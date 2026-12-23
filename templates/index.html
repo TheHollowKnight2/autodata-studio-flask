@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AutoData Studio — Flask Edition</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}" />
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand-box">
+        <div class="brand-title">AutoData Studio</div>
+        <div class="brand-sub">Automated Analytics · Flask Edition</div>
+      </div>
+
+      <div class="upload-panel">
+        <label class="upload-btn" for="dataset-file-input">
+          <span class="upload-icon">⬆</span>
+          <span>Upload CSV / Excel</span>
+        </label>
+        <input id="dataset-file-input" type="file" accept=".csv,.xlsx,.xls,.xlsm" hidden />
+        <div class="upload-hint">UTF-8 / Latin-1 CSV &amp; multi-sheet Excel</div>
+        <div id="sheet-selector-wrap" class="sheet-wrap hidden">
+          <label class="field-label" for="sheet-selector">Excel Sheet</label>
+          <select id="sheet-selector" class="input"></select>
+        </div>
+      </div>
+
+      <div id="dataset-chip" class="dataset-chip hidden">
+        <div id="chip-filename" class="chip-name"></div>
+        <div id="chip-meta" class="chip-meta"></div>
+      </div>
+
+      <div class="nav-label">Navigation</div>
+      <nav id="sidebar-nav" class="nav-list">
+        <button class="nav-item active" data-section="dashboard">Dashboard</button>
+        <button class="nav-item" data-section="explorer">Data Explorer</button>
+        <button class="nav-item" data-section="cleaning">Data Cleaning</button>
+        <button class="nav-item" data-section="eda">Exploratory Data Analysis</button>
+        <button class="nav-item" data-section="visualization">Visualization</button>
+        <button class="nav-item" data-section="preprocessing">Data Preprocessing</button>
+        <button class="nav-item" data-section="export">Export &amp; Download</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div id="pipeline-controls" class="pipeline-controls hidden">
+          <div class="nav-label">Pipeline Controls</div>
+          <div class="btn-row">
+            <button id="btn-undo" class="btn btn-secondary btn-sm" disabled>Undo</button>
+            <button id="btn-reset" class="btn btn-secondary btn-sm" disabled>Reset Raw</button>
+          </div>
+          <div id="sidebar-stats" class="sidebar-stats"></div>
+        </div>
+        <button id="btn-theme" class="btn btn-ghost btn-sm full-w" type="button">Toggle Light / Dark</button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main-content">
+      <div id="toast-container" class="toast-container"></div>
+      <div id="loading-bar" class="loading-bar hidden"></div>
+      <div id="view-root" class="view-root"></div>
+    </main>
+  </div>
+
+  <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+</body>
+</html>
