@@ -225,6 +225,51 @@ def _compute_iqr_outliers(
     return out_df
 
 
+def _compute_negative_values(
+    df: pd.DataFrame,
+    numeric_cols: list[str],
+    numeric_as_text_cols: list[str] | None = None,
+    id_cols: list[str] | None = None,
+) -> pd.DataFrame:
+    """Detect negative values in strict numeric and numeric-as-text columns (excluding IDs)."""
+    id_set = set(id_cols or [])
+    targets: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for c in numeric_cols:
+        if c not in id_set and c not in seen:
+            targets.append((c, "Numeric"))
+            seen.add(c)
+    for c in (numeric_as_text_cols or []):
+        if c not in id_set and c not in seen:
+            targets.append((c, "Numeric-as-Text"))
+            seen.add(c)
+
+    rows: list[dict[str, Any]] = []
+    for col, dtype_label in targets:
+        s = pd.to_numeric(df[col], errors="coerce").dropna()
+        if len(s) == 0:
+            continue
+        neg = s[s < 0]
+        count = int(len(neg))
+        if count == 0:
+            continue
+        pct = count / len(s) * 100.0
+        rows.append(
+            {
+                "Column": col,
+                "Source Type": dtype_label,
+                "Negative Count": count,
+                "Negative %": round(pct, 2),
+                "Min Value": round(float(neg.min()), 4),
+                "Sample Negatives": ", ".join(f"{v:.4g}" for v in neg.drop_duplicates().head(6).tolist()),
+            }
+        )
+    out_df = pd.DataFrame(rows)
+    if not out_df.empty:
+        out_df = out_df.sort_values("Negative Count", ascending=False).reset_index(drop=True)
+    return out_df
+
+
 def _detect_mixed_anomalous_in_categorical(
     df: pd.DataFrame,
     schema: dict[str, Any],
@@ -394,6 +439,15 @@ def compute_data_quality_report(
     )
     total_outliers = int(outliers_df["Outlier Count"].sum()) if not outliers_df.empty else 0
 
+    # 7b. Negative numeric values (flagged for review — IQR alone often misses negatives when lower bound < 0)
+    negatives_df = _compute_negative_values(
+        df,
+        num_cols,
+        numeric_as_text_cols=schema["numeric_as_text_cols"],
+        id_cols=candidate_id_cols,
+    )
+    total_negatives = int(negatives_df["Negative Count"].sum()) if not negatives_df.empty else 0
+
     # 8. Data Quality Score (0–100) with transparent breakdown
     total_cells = max(n_rows * n_cols, 1)
     # Deductions
@@ -497,6 +551,18 @@ def compute_data_quality_report(
                 "count_label": f"{total_outliers:,} values",
             }
         )
+    if not negatives_df.empty and total_negatives > 0:
+        issues_summary.append(
+            {
+                "severity": "Medium",
+                "category": "Negative Numeric Values",
+                "description": (
+                    f"Detected {total_negatives:,} negative value(s) across {len(negatives_df)} numeric column(s). "
+                    f"Review in Data Cleaning → Outliers & Range if negative values are invalid for those fields."
+                ),
+                "count_label": f"{total_negatives:,} values",
+            }
+        )
     if not multiselect_df.empty:
         issues_summary.append(
             {
@@ -532,6 +598,8 @@ def compute_data_quality_report(
         "multiselect_df": multiselect_df,
         "outliers_df": outliers_df,
         "total_outliers": total_outliers,
+        "negatives_df": negatives_df,
+        "total_negatives": total_negatives,
         "schema": schema,
         "issues_summary": issues_summary,
     }

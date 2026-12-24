@@ -21,8 +21,8 @@ from flask import Flask, Response, jsonify, render_template, request, send_file,
 
 import io
 
-# Ensure project root is on sys.path so core analytics modules resolve cleanly
-PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
+# Add parent project root so we can reuse all pure-Python analytics modules cleanly
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
@@ -378,6 +378,8 @@ def api_dashboard() -> tuple[Response, int] | Response:
                 "high_sparsity_sample": df_to_payload(sparse_sample, max_rows=25),
                 "multiselect": df_to_payload(report["multiselect_df"], max_rows=50),
                 "outliers": df_to_payload(report["outliers_df"], max_rows=100),
+                "negatives": df_to_payload(report["negatives_df"], max_rows=100),
+                "negative_values_count": int(report["total_negatives"]),
             }
         )
     )
@@ -506,6 +508,22 @@ def api_clean_log() -> tuple[Response, int] | Response:
         }
         for col, cnt in cols_with_na.items()
     ]
+    num_cols, _ = type_detector.get_numeric_and_categorical_columns(df)
+    negative_summary = []
+    for col in num_cols:
+        s_num = pd.to_numeric(df[col], errors="coerce").dropna()
+        neg = s_num[s_num < 0]
+        if len(neg) > 0:
+            negative_summary.append(
+                {
+                    "column": str(col),
+                    "negative_count": int(len(neg)),
+                    "negative_pct": round(float(len(neg)) / max(len(s_num), 1) * 100.0, 2),
+                    "min_value": round(float(neg.min()), 4),
+                    "samples": ", ".join(f"{v:.4g}" for v in neg.drop_duplicates().head(5).tolist()),
+                }
+            )
+    negative_summary.sort(key=lambda r: r["negative_count"], reverse=True)
     return jsonify(
         json_safe(
             {
@@ -519,6 +537,7 @@ def api_clean_log() -> tuple[Response, int] | Response:
                 "cur_duplicates": int(df.duplicated().sum()),
                 "undo_count": len(state["undo_stack"]),
                 "missing_summary": missing_summary,
+                "negative_summary": negative_summary,
                 "log": state["cleaning_log"],
             }
         )
@@ -744,11 +763,38 @@ def api_clean_range() -> tuple[Response, int] | Response:
         return err
     p = request.get_json(silent=True) or {}
     try:
-        col = p.get("column")
+        cols = p.get("columns")
+        if not cols and p.get("column"):
+            cols = [p.get("column")]
+        cols = [str(c) for c in (cols or []) if c]
+        if not cols:
+            return jsonify({"error": "Select at least one numeric column."}), 400
         mn = float(p["min_val"]) if p.get("min_val") not in (None, "") else None
         mx = float(p["max_val"]) if p.get("max_val") not in (None, "") else None
         with _STORE_LOCK:
-            new_df, entry = cleaner.apply_valid_range_filter(df, col, mn, mx, action=p.get("action", "remove"))
+            if len(cols) == 1:
+                new_df, entry = cleaner.apply_valid_range_filter(df, cols[0], mn, mx, action=p.get("action", "remove"))
+            else:
+                new_df, entry = cleaner.apply_valid_range_filter_multi(df, cols, mn, mx, action=p.get("action", "remove"))
+            _push_cleaning_step(state, new_df, entry)
+        return jsonify({"message": entry["details"], "entry": entry, "state": _state_summary(state)})
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@app.route("/api/clean/negatives", methods=["POST"])
+def api_clean_negatives() -> tuple[Response, int] | Response:
+    state = get_state()
+    df, err = require_dataset(state)
+    if err:
+        return err
+    p = request.get_json(silent=True) or {}
+    try:
+        cols = [str(c) for c in (p.get("columns") or []) if c]
+        if not cols:
+            return jsonify({"error": "Select at least one numeric column."}), 400
+        with _STORE_LOCK:
+            new_df, entry = cleaner.handle_negative_values(df, cols, action=p.get("action", "set_nan"))
             _push_cleaning_step(state, new_df, entry)
         return jsonify({"message": entry["details"], "entry": entry, "state": _state_summary(state)})
     except Exception as exc:

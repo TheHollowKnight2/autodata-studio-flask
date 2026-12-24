@@ -566,3 +566,141 @@ def apply_valid_range_filter(
         metric_note=note,
     )
     return out, entry
+
+
+def apply_valid_range_filter_multi(
+    df: pd.DataFrame,
+    columns: list[str],
+    min_val: float | None = None,
+    max_val: float | None = None,
+    action: str = "remove",
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Filter, cap, or nullify numeric values outside [min_val, max_val] across one or more columns."""
+    if not columns:
+        raise ValueError("Please select at least one numeric column.")
+    if min_val is None and max_val is None:
+        raise ValueError("Please specify at least a minimum or maximum valid bound.")
+
+    out = df.copy()
+    before_shape = out.shape
+    affected_total = 0
+    remove_mask = pd.Series(False, index=out.index)
+    applied_cols: list[str] = []
+
+    for col in columns:
+        if col not in out.columns:
+            continue
+        applied_cols.append(col)
+        num_s = pd.to_numeric(out[col], errors="coerce")
+        bad = pd.Series(False, index=out.index)
+        if min_val is not None:
+            bad = bad | (num_s < min_val)
+        if max_val is not None:
+            bad = bad | (num_s > max_val)
+        bad = bad.fillna(False)
+        cnt = int(bad.sum())
+        affected_total += cnt
+
+        if action == "remove":
+            remove_mask = remove_mask | bad
+        elif action == "cap":
+            if cnt > 0:
+                out[col] = num_s.clip(lower=min_val, upper=max_val)
+        elif action == "set_nan":
+            if cnt > 0:
+                out.loc[bad, col] = np.nan
+        else:
+            raise ValueError(f"Unsupported range action: {action}")
+
+    if not applied_cols:
+        raise ValueError("None of the selected columns were found in the dataset.")
+
+    if action == "remove":
+        rows_removed = int(remove_mask.sum())
+        out = out.loc[~remove_mask].reset_index(drop=True)
+        note = f"-{rows_removed:,} rows"
+        detail_count = f"{rows_removed:,} row(s) removed"
+    elif action == "cap":
+        note = f"{affected_total:,} capped"
+        detail_count = f"{affected_total:,} cell(s) capped"
+    else:
+        note = f"{affected_total:,} -> NaN"
+        detail_count = f"{affected_total:,} cell(s) set to NaN"
+
+    bounds_str = f"[{min_val if min_val is not None else '-inf'}, {max_val if max_val is not None else '+inf'}]"
+    entry = _build_log_entry(
+        action="Valid Range Filter",
+        columns=applied_cols,
+        details=f"Applied valid range {bounds_str} across {len(applied_cols)} column(s) with action='{action}' ({detail_count}).",
+        before_shape=before_shape,
+        after_shape=out.shape,
+        metric_note=note,
+    )
+    return out, entry
+
+
+def handle_negative_values(
+    df: pd.DataFrame,
+    columns: list[str],
+    action: str = "set_nan",
+) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Handle negative values (< 0) in selected numeric columns."""
+    if not columns:
+        raise ValueError("Please select at least one numeric column.")
+
+    out = df.copy()
+    before_shape = out.shape
+    affected_total = 0
+    remove_mask = pd.Series(False, index=out.index)
+    applied_cols: list[str] = []
+
+    for col in columns:
+        if col not in out.columns:
+            continue
+        applied_cols.append(col)
+        num_s = pd.to_numeric(out[col], errors="coerce")
+        neg = (num_s < 0).fillna(False)
+        cnt = int(neg.sum())
+        affected_total += cnt
+
+        if action == "remove":
+            remove_mask = remove_mask | neg
+        elif action == "set_nan":
+            if cnt > 0:
+                out.loc[neg, col] = np.nan
+        elif action == "zero":
+            if cnt > 0:
+                out.loc[neg, col] = 0
+        elif action == "abs":
+            if cnt > 0:
+                out.loc[neg, col] = num_s.loc[neg].abs()
+        else:
+            raise ValueError(f"Unsupported negative-value action: {action}")
+
+    if not applied_cols:
+        raise ValueError("None of the selected columns were found in the dataset.")
+
+    if action == "remove":
+        rows_removed = int(remove_mask.sum())
+        out = out.loc[~remove_mask].reset_index(drop=True)
+        note = f"-{rows_removed:,} rows"
+        details = f"Removed {rows_removed:,} row(s) containing negative values in {len(applied_cols)} column(s)."
+    elif action == "set_nan":
+        note = f"{affected_total:,} -> NaN"
+        details = f"Replaced {affected_total:,} negative value(s) with NaN across {len(applied_cols)} column(s)."
+    elif action == "zero":
+        note = f"{affected_total:,} -> 0"
+        details = f"Replaced {affected_total:,} negative value(s) with 0 across {len(applied_cols)} column(s)."
+    else:
+        note = f"{affected_total:,} -> abs"
+        details = f"Converted {affected_total:,} negative value(s) to absolute values across {len(applied_cols)} column(s)."
+
+    entry = _build_log_entry(
+        action=f"Negative Value Handling ({action})",
+        columns=applied_cols,
+        details=details,
+        before_shape=before_shape,
+        after_shape=out.shape,
+        metric_note=note,
+    )
+    return out, entry

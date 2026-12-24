@@ -12,6 +12,7 @@
     edaTab: "desc",
     prepTab: "preview",
     vizType: "Histogram",
+    openNavSection: "dashboard",
     hasRenderedChart: false,
     filterMeta: [],
     activeFilters: {},
@@ -99,11 +100,11 @@
     </div>`;
   }
 
-  function pageHeader(title, subtitle, badgeText = "", badgeTone = "info") {
+  function pageHeader(title, subtitle = "", badgeText = "", badgeTone = "info") {
     return `<div class="page-header">
       <div>
         <h1 class="page-title">${esc(title)}</h1>
-        <p class="page-subtitle">${esc(subtitle)}</p>
+        ${subtitle ? `<p class="page-subtitle">${esc(subtitle)}</p>` : ""}
       </div>
       ${badgeText ? `<span class="badge badge-${esc(badgeTone)}">${esc(badgeText)}</span>` : ""}
     </div>`;
@@ -118,6 +119,156 @@
 
   function getMulti(el) {
     return el ? Array.from(el.selectedOptions).map((o) => o.value) : [];
+  }
+
+  let _msEnhancing = false;
+  function enhanceMultiSelects(root = document) {
+    if (_msEnhancing || !root) return;
+    _msEnhancing = true;
+    try {
+      const selects = root.querySelectorAll("select[multiple]:not([data-ms-enhanced])");
+      selects.forEach((sel) => {
+        sel.setAttribute("data-ms-enhanced", "1");
+        sel.classList.add("ms-native-hidden");
+
+        const opts = Array.from(sel.options);
+        const widget = document.createElement("div");
+        widget.className = "ms-widget";
+
+        const toolbar = document.createElement("div");
+        toolbar.className = "ms-toolbar";
+
+        let searchInput = null;
+        if (opts.length >= 6) {
+          searchInput = document.createElement("input");
+          searchInput.type = "text";
+          searchInput.className = "ms-search";
+          searchInput.placeholder = "Filter...";
+          searchInput.setAttribute("aria-label", "Filter options");
+          toolbar.appendChild(searchInput);
+        }
+
+        const countBadge = document.createElement("span");
+        countBadge.className = "ms-count";
+
+        const actions = document.createElement("div");
+        actions.className = "ms-actions";
+
+        const btnAll = document.createElement("button");
+        btnAll.type = "button";
+        btnAll.className = "ms-mini-btn";
+        btnAll.textContent = "All";
+
+        const btnClear = document.createElement("button");
+        btnClear.type = "button";
+        btnClear.className = "ms-mini-btn";
+        btnClear.textContent = "Clear";
+
+        actions.appendChild(btnAll);
+        actions.appendChild(btnClear);
+        toolbar.appendChild(countBadge);
+        toolbar.appendChild(actions);
+
+        const list = document.createElement("div");
+        list.className = "ms-list";
+
+        const items = [];
+        const updateCount = () => {
+          const n = Array.from(sel.selectedOptions).length;
+          countBadge.textContent = `${n} selected`;
+        };
+
+        if (opts.length === 0) {
+          const empty = document.createElement("div");
+          empty.className = "ms-empty";
+          empty.textContent = "No options available";
+          list.appendChild(empty);
+        } else {
+          opts.forEach((opt) => {
+            const row = document.createElement("button");
+            row.type = "button";
+            row.className = "ms-item" + (opt.selected ? " is-selected" : "");
+            row.setAttribute("aria-pressed", String(opt.selected));
+            row.title = opt.textContent || opt.value;
+
+            const span = document.createElement("span");
+            span.className = "ms-item-label";
+            span.textContent = opt.textContent || opt.value;
+
+            row.addEventListener("click", () => {
+              const next = !opt.selected;
+              opt.selected = next;
+              row.classList.toggle("is-selected", next);
+              row.setAttribute("aria-pressed", String(next));
+              updateCount();
+              sel.dispatchEvent(new Event("change", { bubbles: true }));
+            });
+
+            row.appendChild(span);
+            list.appendChild(row);
+            items.push({ opt, row, text: (opt.textContent || opt.value).toLowerCase() });
+          });
+        }
+
+        const emptySearch = document.createElement("div");
+        emptySearch.className = "ms-empty";
+        emptySearch.style.display = "none";
+        emptySearch.textContent = "No matches";
+        list.appendChild(emptySearch);
+
+        if (searchInput) {
+          searchInput.addEventListener("input", () => {
+            const q = searchInput.value.trim().toLowerCase();
+            let visible = 0;
+            items.forEach((it) => {
+              const match = !q || it.text.includes(q);
+              it.row.classList.toggle("ms-hidden", !match);
+              if (match) visible++;
+            });
+            emptySearch.style.display = items.length > 0 && visible === 0 ? "block" : "none";
+          });
+        }
+
+        btnAll.addEventListener("click", () => {
+          let changed = false;
+          items.forEach((it) => {
+            if (!it.row.classList.contains("ms-hidden") && !it.opt.selected) {
+              it.opt.selected = true;
+              it.row.classList.add("is-selected");
+              it.row.setAttribute("aria-pressed", "true");
+              changed = true;
+            }
+          });
+          if (changed) {
+            updateCount();
+            sel.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        });
+
+        btnClear.addEventListener("click", () => {
+          let changed = false;
+          items.forEach((it) => {
+            if (it.opt.selected) {
+              it.opt.selected = false;
+              it.row.classList.remove("is-selected");
+              it.row.setAttribute("aria-pressed", "false");
+              changed = true;
+            }
+          });
+          if (changed) {
+            updateCount();
+            sel.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        });
+
+        updateCount();
+        widget.appendChild(toolbar);
+        widget.appendChild(list);
+        sel.insertAdjacentElement("afterend", widget);
+      });
+    } finally {
+      _msEnhancing = false;
+    }
   }
 
   function updateSidebar() {
@@ -154,31 +305,226 @@
     }`;
   }
 
+  function getPlotlyThemePatch() {
+    const dark = document.documentElement.dataset.theme === "dark";
+    const text = dark ? "#e2e8f0" : "#0f172a";
+    const muted = dark ? "#94a3b8" : "#475569";
+    const grid = dark ? "rgba(148, 163, 184, 0.14)" : "rgba(15, 23, 42, 0.08)";
+    const zero = dark ? "rgba(148, 163, 184, 0.28)" : "rgba(15, 23, 42, 0.18)";
+    return {
+      paper_bgcolor: "rgba(0,0,0,0)",
+      plot_bgcolor: "rgba(0,0,0,0)",
+      "font.color": muted,
+      "title.font.color": text,
+      "xaxis.gridcolor": grid,
+      "xaxis.zerolinecolor": zero,
+      "xaxis.tickfont.color": muted,
+      "xaxis.title.font.color": text,
+      "yaxis.gridcolor": grid,
+      "yaxis.zerolinecolor": zero,
+      "yaxis.tickfont.color": muted,
+      "yaxis.title.font.color": text,
+      "legend.font.color": muted,
+    };
+  }
+
+  function applyPlotlyTheme(elId = "vz-stage") {
+    const el = $(elId);
+    if (!el || !el.data || typeof Plotly === "undefined") return;
+    try {
+      Plotly.relayout(el, getPlotlyThemePatch());
+    } catch {
+      // Ignore if plot is not yet initialized
+    }
+  }
+
+  function syncThemeUI() {
+    const isDark = document.documentElement.dataset.theme === "dark";
+    const icon = $("theme-icon");
+    const label = $("theme-label");
+    if (icon) icon.textContent = isDark ? "☀" : "☾";
+    if (label) label.textContent = isDark ? "Switch to Light Mode" : "Switch to Dark Mode";
+  }
+
   function renderWelcome(title) {
     $("view-root").innerHTML = `
-      ${pageHeader(
-        title,
-        "Upload any CSV or Excel dataset to unlock automated profiling, cleaning, EDA, visualization, ML preprocessing, and PDF/HTML reporting.",
-        "Awaiting Dataset",
-        "neutral"
-      )}
+      ${pageHeader(title, "", "Awaiting Dataset", "neutral")}
       <div class="empty-state">
+        <div class="empty-state-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="17 8 12 3 7 8"></polyline>
+            <line x1="12" y1="3" x2="12" y2="15"></line>
+          </svg>
+        </div>
         <h3>No Dataset Loaded Yet</h3>
-        <p>Click <strong>Upload CSV / Excel</strong> in the left sidebar to load any dataset. Everything adapts dynamically with zero hardcoding.</p>
       </div>
       <div class="kpi-grid cols-4">
-        ${kpiCard("1. Auto Quality", "0–100 Score", "Empty vs placeholders, duplicates, outliers", "info")}
-        ${kpiCard("2. Safe Cleaning", "Undo & Audit", "Type coercion, casing, IQR, missing values", "success")}
-        ${kpiCard("3. Rich EDA", "7 Chart Types", "Interactive Plotly.js + Matplotlib PNG export", "info")}
-        ${kpiCard("4. Export Ready", "PDF · HTML · ZIP", "Cleaned data, ML table & charts", "success")}
+        ${kpiCard("1. Auto Quality", "0–100 Score", "", "info")}
+        ${kpiCard("2. Safe Cleaning", "Undo & Audit", "", "success")}
+        ${kpiCard("3. Rich EDA", "7 Chart Types", "", "info")}
+        ${kpiCard("4. Export Ready", "PDF · HTML · ZIP", "", "success")}
       </div>
     `;
   }
 
-  function renderActiveSection() {
-    document.querySelectorAll(".nav-item").forEach((b) => {
-      b.classList.toggle("active", b.dataset.section === state.section);
+  const SECTION_SUBS = {
+    dashboard: {
+      stateKey: "dashTab",
+      items: [
+        ["missing", "Missing Breakdown"],
+        ["dups", "Duplicates & IDs"],
+        ["text", "Text Formatting"],
+        ["numtext", "Numeric-as-Text"],
+        ["sparse", "High-Sparsity Rows"],
+        ["multi", "Multi-Select Cols"],
+        ["outliers", "IQR Outliers"],
+      ],
+    },
+    explorer: {
+      stateKey: "explorerTab",
+      items: [
+        ["schema", "Column Overview"],
+        ["preview", "Head / Tail Preview"],
+        ["stats", "Descriptive Statistics"],
+        ["filter", "Interactive Filtering"],
+      ],
+    },
+    cleaning: {
+      stateKey: "cleanTab",
+      items: [
+        ["markers", "Missing Markers"],
+        ["text", "Text Normalization"],
+        ["types", "Data Types"],
+        ["dups", "Duplicates"],
+        ["missing", "Missing Values"],
+        ["outliers", "Outliers & Range"],
+        ["log", "Audit Log"],
+      ],
+    },
+    eda: {
+      stateKey: "edaTab",
+      items: [
+        ["desc", "Descriptive Stats"],
+        ["freq", "Frequency Distributions"],
+        ["groupby", "Group-by & Aggregation"],
+        ["corr", "Correlation Analysis"],
+        ["rel", "Relationship Analysis"],
+      ],
+    },
+    visualization: {
+      stateKey: "vizType",
+      items: [
+        ["Histogram", "Histogram"],
+        ["Bar Chart", "Bar Chart"],
+        ["Pie Chart", "Pie Chart"],
+        ["Box Plot", "Box Plot"],
+        ["Scatter Plot", "Scatter Plot"],
+        ["Line Chart", "Line Chart"],
+        ["Correlation Heatmap", "Correlation Heatmap"],
+      ],
+    },
+    preprocessing: {
+      stateKey: "prepTab",
+      items: [
+        ["preview", "Before vs After Preview"],
+        ["stats", "Scaling Verification"],
+        ["maps", "Label Mappings"],
+      ],
+    },
+  };
+
+  function buildSidebarAccordion() {
+    const nav = $("sidebar-nav");
+    if (!nav) return;
+    const buttons = Array.from(nav.querySelectorAll(":scope > .nav-item"));
+    buttons.forEach((btn) => {
+      const sec = btn.dataset.section;
+      const cfg = SECTION_SUBS[sec];
+      const group = document.createElement("div");
+      group.className = "nav-group";
+      group.dataset.section = sec;
+
+      btn.replaceWith(group);
+      group.appendChild(btn);
+
+      if (cfg && cfg.items.length) {
+        const chev = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        chev.setAttribute("class", "nav-chevron");
+        chev.setAttribute("viewBox", "0 0 24 24");
+        chev.setAttribute("fill", "none");
+        chev.setAttribute("stroke", "currentColor");
+        chev.setAttribute("stroke-width", "2.2");
+        chev.setAttribute("stroke-linecap", "round");
+        chev.setAttribute("stroke-linejoin", "round");
+        chev.setAttribute("aria-hidden", "true");
+        chev.innerHTML = `<polyline points="9 18 15 12 9 6"></polyline>`;
+        btn.appendChild(chev);
+
+        const subWrap = document.createElement("div");
+        subWrap.className = "nav-sub-wrap";
+        const subInner = document.createElement("div");
+        subInner.className = "nav-sub-inner";
+        const subList = document.createElement("div");
+        subList.className = "nav-sub-list";
+
+        cfg.items.forEach(([id, label]) => {
+          const sb = document.createElement("button");
+          sb.type = "button";
+          sb.className = "nav-sub-item";
+          sb.dataset.section = sec;
+          sb.dataset.sub = id;
+          sb.textContent = label;
+          sb.onclick = () => {
+            state.section = sec;
+            state.openNavSection = sec;
+            state[cfg.stateKey] = id;
+            renderActiveSection();
+          };
+          subList.appendChild(sb);
+        });
+
+        subInner.appendChild(subList);
+        subWrap.appendChild(subInner);
+        group.appendChild(subWrap);
+      }
+
+      btn.onclick = () => {
+        const hasSubs = Boolean(cfg && cfg.items.length);
+        if (state.section === sec && hasSubs) {
+          // Toggle expand/collapse when clicking the active parent section
+          state.openNavSection = state.openNavSection === sec ? null : sec;
+          syncSidebarNav();
+          return;
+        }
+        state.section = sec;
+        state.openNavSection = hasSubs ? sec : null;
+        renderActiveSection();
+      };
     });
+  }
+
+  function syncSidebarNav() {
+    document.querySelectorAll(".nav-group").forEach((g) => {
+      const sec = g.dataset.section;
+      const isOpen = state.openNavSection === sec && Boolean(SECTION_SUBS[sec]);
+      g.classList.toggle("open", isOpen);
+      const btn = g.querySelector(":scope > .nav-item");
+      if (btn) {
+        btn.classList.toggle("active", sec === state.section);
+        if (SECTION_SUBS[sec]) btn.setAttribute("aria-expanded", String(isOpen));
+      }
+    });
+    document.querySelectorAll(".nav-sub-item").forEach((sb) => {
+      const sec = sb.dataset.section;
+      const cfg = SECTION_SUBS[sec];
+      const isActive = sec === state.section && cfg && state[cfg.stateKey] === sb.dataset.sub;
+      sb.classList.toggle("active", Boolean(isActive));
+    });
+  }
+
+  function renderActiveSection() {
+    syncSidebarNav();
     const labels = {
       dashboard: "Dashboard",
       explorer: "Data Explorer",
@@ -258,6 +604,11 @@
         sparse: `<div class="alert alert-info"><strong>${data.high_sparsity_count.toLocaleString()}</strong> row(s) exceed ${state.dashSettings.sparsity}% missing values.</div>${renderTable(data.high_sparsity_sample, "No high-sparsity rows detected.")}`,
         multi: renderTable(data.multiselect, "No multi-select delimited columns detected."),
         outliers: renderTable(data.outliers, "No numeric IQR outliers detected at current multiplier."),
+        negatives: `<div class="alert ${data.negative_values_count ? "alert-warning" : "alert-success"}">${
+          data.negative_values_count
+            ? `<strong>${data.negative_values_count.toLocaleString()}</strong> negative value(s) detected. IQR alone may miss them when the lower bound is below 0. Use <strong>Data Cleaning → Outliers &amp; Range</strong> to handle them.`
+            : "Zero negative values detected in numeric columns."
+        }</div>${renderTable(data.negatives, "No negative numeric values detected.")}`,
       };
 
       const tabs = [
@@ -268,10 +619,11 @@
         ["sparse", "High-Sparsity Rows"],
         ["multi", "Multi-Select Cols"],
         ["outliers", "IQR Outliers"],
+        ["negatives", `Negative Values${data.negative_values_count ? ` (${data.negative_values_count.toLocaleString()})` : ""}`],
       ];
 
       $("view-root").innerHTML = `
-        ${pageHeader("Dashboard", `Executive health overview for ${state.summary.meta?.filename || "dataset"}.`, `${state.summary.cleaning_steps} step(s)`, state.summary.cleaning_steps ? "success" : "info")}
+        ${pageHeader("Dashboard", "", `${state.summary.cleaning_steps} step(s)`, state.summary.cleaning_steps ? "success" : "info")}
         <div class="panel">
           <div class="form-grid cols-3" style="margin-bottom:0;align-items:end;">
             <div class="field">
@@ -308,6 +660,7 @@
       document.querySelectorAll(".tab-btn").forEach((b) => {
         b.onclick = () => {
           state.dashTab = b.dataset.tab;
+          syncSidebarNav();
           renderDashboard();
         };
       });
@@ -393,7 +746,7 @@
       }
 
       $("view-root").innerHTML = `
-        ${pageHeader("Data Explorer", "Inspect schema, semantic types, head/tail records, descriptive stats, and filter dynamically.", data.meta?.file_type || "DATA", "info")}
+        ${pageHeader("Data Explorer", "", data.meta?.file_type || "DATA", "info")}
         <div class="kpi-grid cols-4">
           ${kpiCard("Dimensions", `${data.rows.toLocaleString()} × ${data.cols.toLocaleString()}`, "Rows × Columns", "info")}
           ${kpiCard("Memory Usage", data.memory_readable, `File: ${data.meta?.file_size_readable || "—"}`)}
@@ -407,6 +760,7 @@
       document.querySelectorAll(".tab-btn").forEach((b) => {
         b.onclick = () => {
           state.explorerTab = b.dataset.tab;
+          syncSidebarNav();
           renderExplorer();
         };
       });
@@ -507,11 +861,11 @@
 
       let body = "";
       if (state.cleanTab === "markers") {
-        body = `<div class="field"><label class="field-label">Placeholder tokens (comma-separated)</label>
+        body = `<div class="field"><label class="field-label">Placeholder tokens</label>
             <textarea id="cl-tokens">${esc((s.missing_tokens || []).join(", "))}</textarea></div>
           <div class="field" style="margin-top:0.75rem;"><label class="field-label">Target text columns</label>
             <select id="cl-marker-cols" multiple>${selectOptions(s.text_cols, s.text_cols)}</select></div>
-          <label class="check-row" style="margin:0.75rem 0;"><input id="cl-empty" type="checkbox" checked /> Also convert blank / whitespace-only strings to NaN</label>
+          <label class="check-row" style="margin:0.75rem 0;"><input id="cl-empty" type="checkbox" checked /> Convert blank strings to NaN</label>
           <button id="btn-cl-markers" class="btn btn-primary" ${!s.text_cols.length ? "disabled" : ""}>Standardize Missing Markers</button>`;
       } else if (state.cleanTab === "text") {
         body = `<div class="form-grid cols-2">
@@ -560,14 +914,14 @@
               </select></div>
             <div class="field"><label class="field-label">Keep</label>
               <select id="cl-dup-keep"><option value="first">first</option><option value="last">last</option></select></div>
-            <div class="field"><label class="field-label">ID Column (for ID mode)</label>
+            <div class="field"><label class="field-label">ID Column</label>
               <select id="cl-dup-id">${selectOptions(idOpts, idOpts[0])}</select></div>
           </div>
           <div class="form-grid cols-2">
-            <div class="field"><label class="field-label">Subset Columns (for subset mode)</label>
+            <div class="field"><label class="field-label">Subset Columns</label>
               <select id="cl-dup-sub" multiple>${selectOptions(s.columns, [])}</select></div>
             <div class="field">
-              <label class="check-row" style="margin-top:1.35rem;"><input id="cl-dup-strip" type="checkbox" checked /> Strip duplicate suffixes (e.g. _DUP, _COPY)</label>
+              <label class="check-row" style="margin-top:1.35rem;"><input id="cl-dup-strip" type="checkbox" checked /> Strip duplicate suffixes</label>
               <input id="cl-dup-regex" class="input" style="margin-top:0.45rem;" value="(_DUP|-DUP|_DUPLICATE|-DUPLICATE|_COPY|-COPY)$" />
             </div>
           </div>
@@ -598,13 +952,13 @@
                 <option value="impute_missing_label">Impute Categorical: 'Missing'</option>
                 <option value="impute_custom">Impute Custom Value</option>
               </select></div>
-            <div class="field"><label class="field-label">Target Columns (leave empty for all in threshold mode)</label>
+            <div class="field"><label class="field-label">Target Columns</label>
               <select id="cl-miss-cols" multiple>${selectOptions(s.columns, [])}</select></div>
           </div>
           <div class="form-grid cols-2">
             <div class="field"><label class="field-label">Missingness Threshold (%)</label>
               <input id="cl-miss-thresh" class="input" type="number" min="5" max="95" value="70" /></div>
-            <div class="field"><label class="field-label">Custom Value (if custom)</label>
+            <div class="field"><label class="field-label">Custom Value</label>
               <input id="cl-miss-custom" class="input" type="text" value="0" /></div>
           </div>
           <button id="btn-cl-miss" class="btn btn-primary">Apply Missing Value Strategy</button>`;
@@ -615,6 +969,29 @@
         if (!s.numeric_cols.length) {
           body = `${pendingNumText}<div class="alert alert-info">No strict numeric columns available yet.</div>`;
         } else {
+          const negSummary = logData.negative_summary || [];
+          const negColsDefault = negSummary.map((r) => r.column);
+          const negSection = negSummary.length
+            ? `${renderTable({
+                columns: ["Column", "Negative Count", "Negative %", "Min Value", "Samples"],
+                rows: negSummary.map((r) => [r.column, r.negative_count, r.negative_pct, r.min_value, r.samples]),
+                total_rows: negSummary.length,
+                truncated: false,
+              })}
+              <div class="form-grid cols-2" style="margin-top:0.85rem;">
+                <div class="field"><label class="field-label">Column(s) to fix negatives</label>
+                  <select id="cl-neg-cols" multiple>${selectOptions(s.numeric_cols, negColsDefault)}</select></div>
+                <div class="field"><label class="field-label">Action for values &lt; 0</label>
+                  <select id="cl-neg-act">
+                    <option value="set_nan">Replace with NaN (then impute Median)</option>
+                    <option value="remove">Remove rows with negative values</option>
+                    <option value="zero">Replace negative values with 0</option>
+                    <option value="abs">Convert to absolute value (abs)</option>
+                  </select></div>
+              </div>
+              <button id="btn-cl-neg" class="btn btn-primary">Apply Negative Value Fix</button>`
+            : `<div class="alert alert-success">Zero negative values found in strict numeric columns.</div>`;
+
           body = `${pendingNumText}<h3>IQR Outlier Detection &amp; Handling</h3>
             <div class="form-grid cols-3">
               <div class="field"><label class="field-label">Numeric column(s)</label>
@@ -623,7 +1000,7 @@
                 <input id="cl-out-mult" class="input" type="number" step="0.1" min="1.0" max="3.5" value="1.5" /></div>
               <div class="field"><label class="field-label">Action</label>
                 <select id="cl-out-act">
-                  <option value="flag">Flag only (add column)</option>
+                  <option value="flag">Flag only</option>
                   <option value="cap">Cap / Winsorize to bounds</option>
                   <option value="remove">Remove outlier rows</option>
                 </select></div>
@@ -634,9 +1011,12 @@
             </div>
             <div id="cl-out-preview" style="margin-top:0.9rem;"></div>
             <hr style="border:none;border-top:1px solid var(--border);margin:1.35rem 0;" />
+            <h3>Negative Values Handling (&lt; 0)</h3>
+            ${negSection}
+            <hr style="border:none;border-top:1px solid var(--border);margin:1.35rem 0;" />
             <h3>Valid Min / Max Range Filter</h3>
             <div class="form-grid cols-4">
-              <div class="field"><label class="field-label">Column</label><select id="cl-rng-col">${selectOptions(s.numeric_cols, s.numeric_cols[0])}</select></div>
+              <div class="field"><label class="field-label">Column(s)</label><select id="cl-rng-cols" multiple>${selectOptions(s.numeric_cols, s.numeric_cols.slice(0, 1))}</select></div>
               <div class="field"><label class="field-label">Min Valid</label><input id="cl-rng-min" class="input" type="number" step="any" placeholder="e.g. 0" /></div>
               <div class="field"><label class="field-label">Max Valid</label><input id="cl-rng-max" class="input" type="number" step="any" placeholder="e.g. 1000" /></div>
               <div class="field"><label class="field-label">Action</label><select id="cl-rng-act"><option value="remove">remove</option><option value="cap">cap</option><option value="set_nan">set_nan</option></select></div>
@@ -652,7 +1032,7 @@
       }
 
       $("view-root").innerHTML = `
-        ${pageHeader("Data Cleaning", "Apply selective, reversible cleaning operations. Every step is logged in the Audit Log.", `${logData.log.length} fix(es) applied`, logData.log.length ? "success" : "warning")}
+        ${pageHeader("Data Cleaning", "", `${logData.log.length} fix(es) applied`, logData.log.length ? "success" : "warning")}
         <div class="kpi-grid cols-4">
           ${kpiCard("Rows (Raw → Current)", `${logData.raw_rows.toLocaleString()} → ${logData.cur_rows.toLocaleString()}`, `${logData.cur_rows - logData.raw_rows >= 0 ? "+" : ""}${(logData.cur_rows - logData.raw_rows).toLocaleString()} rows`)}
           ${kpiCard("Cols (Raw → Current)", `${logData.raw_cols.toLocaleString()} → ${logData.cur_cols.toLocaleString()}`, `${logData.cur_cols - logData.raw_cols >= 0 ? "+" : ""}${logData.cur_cols - logData.raw_cols} cols`)}
@@ -666,6 +1046,7 @@
       document.querySelectorAll(".tab-btn").forEach((b) => {
         b.onclick = () => {
           state.cleanTab = b.dataset.tab;
+          syncSidebarNav();
           renderCleaning();
         };
       });
@@ -777,9 +1158,16 @@
             multiplier: Number($("cl-out-mult").value) || 1.5,
             action: $("cl-out-act").value,
           });
+        if ($("btn-cl-neg")) {
+          $("btn-cl-neg").onclick = () =>
+            commit("/api/clean/negatives", {
+              columns: getMulti($("cl-neg-cols")),
+              action: $("cl-neg-act").value,
+            });
+        }
         $("btn-cl-rng").onclick = () =>
           commit("/api/clean/range", {
-            column: $("cl-rng-col").value,
+            columns: getMulti($("cl-rng-cols")),
             min_val: $("cl-rng-min").value,
             max_val: $("cl-rng-max").value,
             action: $("cl-rng-act").value,
@@ -845,7 +1233,7 @@
     }
 
     $("view-root").innerHTML = `
-      ${pageHeader("Exploratory Data Analysis", "Distributions, delimited item counts, grouped metrics, correlations, and bivariate tests.", `${s.rows.toLocaleString()} rows`, "info")}
+      ${pageHeader("Exploratory Data Analysis", "", `${s.rows.toLocaleString()} rows`, "info")}
       <div class="tabs">${tabs.map(([id, lbl]) => `<button class="tab-btn ${state.edaTab === id ? "active" : ""}" data-tab="${id}">${lbl}</button>`).join("")}</div>
       <div class="panel">${body}</div>
     `;
@@ -853,6 +1241,7 @@
     document.querySelectorAll(".tab-btn").forEach((b) => {
       b.onclick = () => {
         state.edaTab = b.dataset.tab;
+        syncSidebarNav();
         renderEda();
       };
     });
@@ -1030,7 +1419,7 @@
       : "";
 
     $("view-root").innerHTML = `
-      ${pageHeader("Visualization Studio", "Generate all 7 interactive Plotly.js charts and save high-DPI PNGs to your PDF/HTML report.", `${(s.saved_charts || []).length} saved`, (s.saved_charts || []).length ? "success" : "neutral")}
+      ${pageHeader("Visualization Studio", "", `${(s.saved_charts || []).length} saved`, (s.saved_charts || []).length ? "success" : "neutral")}
       <div class="panel">
         <div class="field" style="max-width:300px;margin-bottom:0.9rem;">
           <label class="field-label">Chart Type</label>
@@ -1044,12 +1433,13 @@
           <a id="lnk-vz-html" class="btn hidden" href="/api/viz/last/html">Download Interactive HTML</a>
         </div>
       </div>
-      <div id="vz-stage" class="chart-stage"><div class="alert alert-info">Click <strong>Render Chart</strong> to build the interactive visualization.</div></div>
+      <div id="vz-stage" class="chart-stage"></div>
       ${savedHtml}
     `;
 
     $("vz-type").onchange = (e) => {
       state.vizType = e.target.value;
+      syncSidebarNav();
       renderVisualization();
     };
     $("btn-vz-render").onclick = async () => {
@@ -1098,7 +1488,8 @@
       try {
         const res = await postJson("/api/viz/render", payload);
         $("vz-stage").innerHTML = "";
-        Plotly.newPlot("vz-stage", res.plotly.data, res.plotly.layout, { responsive: true });
+        await Plotly.newPlot("vz-stage", res.plotly.data, res.plotly.layout, { responsive: true });
+        applyPlotlyTheme("vz-stage");
         $("btn-vz-save").disabled = false;
         $("lnk-vz-png").classList.remove("hidden");
         $("lnk-vz-html").classList.remove("hidden");
@@ -1182,12 +1573,12 @@
       }
 
       $("view-root").innerHTML = `
-        ${pageHeader("Data Preprocessing", "Configure an ML-ready pipeline on a non-destructive copy of cleaned_df.", s.has_preprocessed ? "Output ready" : "Not generated", s.has_preprocessed ? "success" : "neutral")}
+        ${pageHeader("Data Preprocessing", "", s.has_preprocessed ? "Output ready" : "Not generated", s.has_preprocessed ? "success" : "neutral")}
         <div class="panel">
           <div class="form-grid cols-2">
-            <div class="field"><label class="field-label">1. Exclude Columns (IDs &amp; multi-select auto-suggested)</label>
+            <div class="field"><label class="field-label">1. Exclude Columns</label>
               <select id="pr-excl" multiple>${selectOptions(s.columns, exclDefault)}</select></div>
-            <div class="field"><label class="field-label">2. Missing Strategy (before encoding/scaling)</label>
+            <div class="field"><label class="field-label">2. Missing Strategy</label>
               <select id="pr-miss-strat"><option value="impute">Impute missing values</option><option value="drop_rows">Drop rows with NaN</option><option value="leave">Leave unchanged</option></select>
               <div class="btn-row" style="margin-top:0.5rem;">
                 <select id="pr-num-imp" class="input" style="width:140px;"><option value="median">Num: median</option><option value="mean">Num: mean</option><option value="mode">Num: mode</option></select>
@@ -1197,7 +1588,7 @@
           </div>
           <div class="form-grid cols-2">
             <div class="field"><label class="field-label">3a. Label Encoding</label><select id="pr-le" multiple>${selectOptions(s.categorical_cols, [])}</select></div>
-            <div class="field"><label class="field-label">3b. One-Hot Encoding (warn if &gt;30 unique)</label><select id="pr-ohe" multiple>${selectOptions(s.categorical_cols, [])}</select>
+            <div class="field"><label class="field-label">3b. One-Hot Encoding</label><select id="pr-ohe" multiple>${selectOptions(s.categorical_cols, [])}</select>
               <label class="check-row" style="margin-top:0.35rem;"><input id="pr-drop-first" type="checkbox" /> drop_first</label></div>
           </div>
           <div class="form-grid cols-2">
@@ -1235,6 +1626,7 @@
       document.querySelectorAll("[data-ptab]").forEach((b) => {
         b.onclick = () => {
           state.prepTab = b.dataset.ptab;
+          syncSidebarNav();
           renderPreprocessing();
         };
       });
@@ -1250,7 +1642,7 @@
     const s = state.summary;
     const saved = s.saved_charts || [];
     $("view-root").innerHTML = `
-      ${pageHeader("Export & Download", "Download cleaned/preprocessed datasets, PDF/HTML/Markdown reports, and chart ZIP bundles.", "Windows-safe", "success")}
+      ${pageHeader("Export & Download", "", "Windows-safe", "success")}
       <div class="two-col">
         <div class="panel">
           <h3>Cleaned Dataset</h3>
@@ -1264,18 +1656,16 @@
           <h3>Preprocessed ML Dataset</h3>
           ${
             s.has_preprocessed
-              ? `<p class="table-note">Ready for export from your latest pipeline run.</p>
-                 <div class="btn-row" style="margin-top:0.8rem;">
+              ? `<div class="btn-row" style="margin-top:0.8rem;">
                    <a class="btn btn-primary" href="/api/export/preprocessed/csv">Download Preprocessed (.csv)</a>
                    <a class="btn" href="/api/export/preprocessed/xlsx">Download Preprocessed (.xlsx)</a>
                  </div>`
-              : `<div class="alert alert-info">Run <strong>Data Preprocessing</strong> first to enable preprocessed downloads.</div>`
+              : `<div class="alert alert-info">Not generated yet.</div>`
           }
         </div>
       </div>
       <div class="panel">
         <h3>Analysis &amp; Data Quality Reports</h3>
-        <p class="table-note" style="margin-bottom:0.8rem;">Includes dataset overview, quality diagnostics, cleaning audit log, descriptive stats, correlations, and embedded saved charts.</p>
         <div class="btn-row">
           <a class="btn btn-primary" href="/api/export/report/pdf">Download PDF Report (.pdf)</a>
           <a class="btn" href="/api/export/report/html">Download HTML Report (.html)</a>
@@ -1296,7 +1686,7 @@
                      <a class="btn btn-sm" href="/api/viz/saved/${encodeURIComponent(c.id)}/png?download=1">Download PNG</a></div>`
                  )
                  .join("")}</div>`
-            : `<div class="alert alert-info">No charts saved yet. Build charts in <strong>Visualization</strong> and click <strong>Save Chart to Report</strong>.</div>`
+            : `<div class="alert alert-info">No charts saved yet.</div>`
         }
       </div>
     `;
@@ -1315,16 +1705,21 @@
   // Global Event Wiring
   // =========================================================================
   async function boot() {
-    document.querySelectorAll(".nav-item").forEach((btn) => {
-      btn.onclick = () => {
-        state.section = btn.dataset.section;
-        renderActiveSection();
-      };
-    });
+    buildSidebarAccordion();
+    syncSidebarNav();
 
+    syncThemeUI();
     $("btn-theme").onclick = () => {
       const root = document.documentElement;
-      root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark";
+      const next = root.dataset.theme === "dark" ? "light" : "dark";
+      root.dataset.theme = next;
+      try {
+        localStorage.setItem("autodata-theme", next);
+      } catch {
+        // Ignore storage restrictions
+      }
+      syncThemeUI();
+      applyPlotlyTheme("vz-stage");
     };
 
     $("dataset-file-input").onchange = async (e) => {
@@ -1392,6 +1787,12 @@
     } catch {
       state.summary = { has_dataset: false };
     }
+    const viewRoot = $("view-root");
+    if (viewRoot && typeof MutationObserver !== "undefined") {
+      const obs = new MutationObserver(() => enhanceMultiSelects(viewRoot));
+      obs.observe(viewRoot, { childList: true, subtree: true });
+    }
+    enhanceMultiSelects(document);
     updateSidebar();
     renderActiveSection();
   }

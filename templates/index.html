@@ -4,7 +4,20 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AutoData Studio — Flask Edition</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("autodata-theme");
+        if (saved === "light" || saved === "dark") {
+          document.documentElement.setAttribute("data-theme", saved);
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/styles.css') }}?v=3" />
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js" defer></script>
 </head>
 <body>
@@ -12,17 +25,31 @@
     <!-- Sidebar -->
     <aside class="sidebar">
       <div class="brand-box">
-        <div class="brand-title">AutoData Studio</div>
-        <div class="brand-sub">Automated Analytics · Flask Edition</div>
+        <div class="brand-row">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 3v18h18"></path>
+              <path d="M7 15l4-4 3 3 5-6"></path>
+              <circle cx="19" cy="8" r="1.5" fill="currentColor"></circle>
+            </svg>
+          </div>
+          <div>
+            <div class="brand-title">AutoData Studio</div>
+            <div class="brand-sub">Automated Analytics · Flask Edition</div>
+          </div>
+        </div>
       </div>
 
       <div class="upload-panel">
         <label class="upload-btn" for="dataset-file-input">
-          <span class="upload-icon">⬆</span>
+          <svg class="upload-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="17 8 12 3 7 8"></polyline>
+            <line x1="12" y1="3" x2="12" y2="15"></line>
+          </svg>
           <span>Upload CSV / Excel</span>
         </label>
         <input id="dataset-file-input" type="file" accept=".csv,.xlsx,.xls,.xlsm" hidden />
-        <div class="upload-hint">UTF-8 / Latin-1 CSV &amp; multi-sheet Excel</div>
         <div id="sheet-selector-wrap" class="sheet-wrap hidden">
           <label class="field-label" for="sheet-selector">Excel Sheet</label>
           <select id="sheet-selector" class="input"></select>
@@ -35,37 +62,61 @@
       </div>
 
       <div class="nav-label">Navigation</div>
-      <nav id="sidebar-nav" class="nav-list">
-        <button class="nav-item active" data-section="dashboard">Dashboard</button>
-        <button class="nav-item" data-section="explorer">Data Explorer</button>
-        <button class="nav-item" data-section="cleaning">Data Cleaning</button>
-        <button class="nav-item" data-section="eda">Exploratory Data Analysis</button>
-        <button class="nav-item" data-section="visualization">Visualization</button>
-        <button class="nav-item" data-section="preprocessing">Data Preprocessing</button>
-        <button class="nav-item" data-section="export">Export &amp; Download</button>
+      <nav id="sidebar-nav" class="nav-list" aria-label="Main navigation">
+        <button class="nav-item active" data-section="dashboard" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect><rect x="3" y="14" width="7" height="7" rx="1.5"></rect></svg>
+          <span>Dashboard</span>
+        </button>
+        <button class="nav-item" data-section="explorer" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"></ellipse><path d="M3 5v14a9 3 0 0 0 18 0V5"></path><path d="M3 12a9 3 0 0 0 18 0"></path></svg>
+          <span>Data Explorer</span>
+        </button>
+        <button class="nav-item" data-section="cleaning" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"></path></svg>
+          <span>Data Cleaning</span>
+        </button>
+        <button class="nav-item" data-section="eda" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"></path><path d="M7 16v-5"></path><path d="M12 16V8"></path><path d="M17 16v-3"></path></svg>
+          <span>Exploratory Data Analysis</span>
+        </button>
+        <button class="nav-item" data-section="visualization" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"></path><path d="M22 12A10 10 0 0 0 12 2v10z"></path></svg>
+          <span>Visualization</span>
+        </button>
+        <button class="nav-item" data-section="preprocessing" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
+          <span>Data Preprocessing</span>
+        </button>
+        <button class="nav-item" data-section="export" type="button">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
+          <span>Export &amp; Download</span>
+        </button>
       </nav>
 
       <div class="sidebar-footer">
         <div id="pipeline-controls" class="pipeline-controls hidden">
           <div class="nav-label">Pipeline Controls</div>
           <div class="btn-row">
-            <button id="btn-undo" class="btn btn-secondary btn-sm" disabled>Undo</button>
-            <button id="btn-reset" class="btn btn-secondary btn-sm" disabled>Reset Raw</button>
+            <button id="btn-undo" class="btn btn-secondary btn-sm" disabled type="button">Undo</button>
+            <button id="btn-reset" class="btn btn-secondary btn-sm" disabled type="button">Reset Raw</button>
           </div>
           <div id="sidebar-stats" class="sidebar-stats"></div>
         </div>
-        <button id="btn-theme" class="btn btn-ghost btn-sm full-w" type="button">Toggle Light / Dark</button>
+        <button id="btn-theme" class="btn btn-theme-toggle btn-sm full-w" type="button" aria-label="Toggle color theme">
+          <span class="theme-icon" id="theme-icon" aria-hidden="true">☀</span>
+          <span id="theme-label">Switch to Light Mode</span>
+        </button>
       </div>
     </aside>
 
     <!-- Main Workspace -->
     <main class="main-content">
-      <div id="toast-container" class="toast-container"></div>
+      <div id="toast-container" class="toast-container" aria-live="polite"></div>
       <div id="loading-bar" class="loading-bar hidden"></div>
       <div id="view-root" class="view-root"></div>
     </main>
   </div>
 
-  <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}?v=3" defer></script>
 </body>
 </html>
